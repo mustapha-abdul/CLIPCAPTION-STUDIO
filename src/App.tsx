@@ -64,6 +64,44 @@ export default function App() {
     setActiveCaption(1);
   }
 
+  async function importTikTok(url: string) {
+    const api = 'https://clipcaption-import-api.onrender.com';
+    const start = await fetch(api + '/api/tiktok/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url })
+    });
+    const started = await start.json();
+    if (!start.ok) throw new Error(started.error || 'Could not start the TikTok import.');
+    setNotice('TikTok link accepted. Fetching your video…');
+    let completed = false;
+    for (let attempt = 0; attempt < 90; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const response = await fetch(api + '/api/tiktok/status?id=' + encodeURIComponent(started.jobId));
+      const status = await response.json();
+      if (!response.ok) throw new Error(status.error || 'Could not check the import status.');
+      if (status.status === 'failed') throw new Error(status.error || 'TikTok could not provide this video. It may be private or unavailable.');
+      if (status.status === 'completed') {
+        const fileResponse = await fetch(api + '/api/tiktok/file?id=' + encodeURIComponent(started.jobId));
+        if (!fileResponse.ok) {
+          const failure = await fileResponse.json().catch(() => ({}));
+          throw new Error(failure.error || 'The imported video could not be downloaded.');
+        }
+        const blob = await fileResponse.blob();
+        if (!blob.size) throw new Error('The imported video file was empty.');
+        const safeTitle = (status.title || 'tiktok-video').replace(/[^a-z0-9-_ ]/gi, '').trim() || 'tiktok-video';
+        const file = new File([blob], safeTitle + '.mp4', { type: 'video/mp4' });
+        if (file.size > 500 * 1024 * 1024) throw new Error('This video is larger than the editor’s 500 MB limit.');
+        loadFile(file);
+        setNotice('TikTok video imported successfully. Choose Blur or Cover and adjust the marked area to hide its watermark.');
+        completed = true;
+        break;
+      }
+      setNotice('Fetching TikTok video… ' + (status.status || 'processing'));
+    }
+    if (!completed) throw new Error('This import is taking too long. Please try the link again in a moment.');
+  }
+
   async function checkLink() {
     const url = videoUrl.trim();
     if (!url) { setNotice('Paste a video link first.'); return; }
@@ -72,8 +110,8 @@ export default function App() {
     if (!['http:', 'https:'].includes(parsed.protocol)) { setNotice('Use a valid https:// or http:// video link.'); return; }
     setBusy(true); setNotice('');
     try {
-      if (/tiktok\.com$/i.test(parsed.hostname.replace(/^www\./, '')) || /(^|\.)tiktok\.com$/i.test(parsed.hostname)) {
-        setNotice('TikTok link recognised. TikTok does not provide a public, unrestricted video-file endpoint for this editor. If it is your video, use TikTok’s own download option when available, then upload that file here.');
+      if (/(^|\\.)tiktok\\.com$/i.test(parsed.hostname)) {
+        await importTikTok(url);
       } else {
         const response = await fetch(url, { method: 'GET', mode: 'cors' });
         const type = response.headers.get('content-type') || '';
@@ -87,7 +125,6 @@ export default function App() {
       setNotice(e instanceof Error ? e.message : 'Could not access this video link. Try uploading the video file instead.');
     } finally { setBusy(false); }
   }
-
   function updateCaption(id: number, patch: Partial<Caption>) {
     setCaptions(items => items.map(c => c.id === id ? { ...c, ...patch } : c));
   }
