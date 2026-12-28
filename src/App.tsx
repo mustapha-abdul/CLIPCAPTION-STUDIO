@@ -32,6 +32,8 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [watermarkMode, setWatermarkMode] = useState<'off' | 'blur' | 'cover' | 'crop'>('off');
+  const [watermarkRegion, setWatermarkRegion] = useState({ x: 72, y: 5, width: 23, height: 14 });
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -122,7 +124,21 @@ export default function App() {
       video.currentTime = 0; await video.play(); recorder.start(250);
       const draw = () => {
         if (video.paused || video.ended) return;
-        ctx.drawImage(video, 0, 0, width, height);
+        if (watermarkMode === 'crop') {
+          const sx = width * watermarkRegion.x / 100; const sy = height * watermarkRegion.y / 100;
+          const sw = width * watermarkRegion.width / 100; const sh = height * watermarkRegion.height / 100;
+          ctx.drawImage(video, sx, sy, Math.max(1, sw), Math.max(1, sh), 0, 0, width, height);
+        } else {
+          ctx.drawImage(video, 0, 0, width, height);
+          if (watermarkMode === 'cover') {
+            ctx.fillStyle = '#11130f'; ctx.fillRect(width * watermarkRegion.x / 100, height * watermarkRegion.y / 100, width * watermarkRegion.width / 100, height * watermarkRegion.height / 100);
+          } else if (watermarkMode === 'blur') {
+            const x = width * watermarkRegion.x / 100; const y = height * watermarkRegion.y / 100;
+            const w = width * watermarkRegion.width / 100; const h = height * watermarkRegion.height / 100;
+            const patch = document.createElement('canvas'); patch.width = Math.max(1, Math.round(w)); patch.height = Math.max(1, Math.round(h));
+            const pctx = patch.getContext('2d'); if (pctx) { pctx.drawImage(video, x, y, w, h, 0, 0, patch.width, patch.height); ctx.save(); ctx.filter = `blur(${Math.max(8, width * .012)}px)`; ctx.drawImage(patch, x, y, w, h); ctx.restore(); }
+          }
+        }
         const cap = captions.find(c => video.currentTime >= c.start && video.currentTime <= c.end);
         if (cap?.text.trim()) drawCaption(ctx, cap.text, width, height, style, position, fontSize, accent, outline);
         requestAnimationFrame(draw);
@@ -166,6 +182,7 @@ export default function App() {
           <div className="preview-stage">
             {hasVideo ? <div className="video-wrap">
               <video ref={videoRef} src={videoSrc} onLoadedMetadata={e => setDuration(e.currentTarget.duration || 0)} playsInline onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
+              {watermarkMode !== 'off' && <div className={'watermark-preview watermark-' + watermarkMode} style={{ left: `${watermarkRegion.x}%`, top: `${watermarkRegion.y}%`, width: `${watermarkRegion.width}%`, height: `${watermarkRegion.height}%` }}/>} 
               {activeText?.text && <div className={'caption-overlay pos-' + position + ' style-' + style} style={{ fontSize: `clamp(17px, ${fontSize / 5.2}vw, ${fontSize}px)`, '--caption-accent': accent } as React.CSSProperties}><span>{activeText.text}</span></div>}
               <button className="play-overlay" onClick={() => { const v = videoRef.current; if (v?.paused) v.play(); else v?.pause(); }} aria-label={playing ? 'Pause video' : 'Play video'}>{playing ? <Volume2 size={18}/> : <Play size={22} fill="currentColor"/>}</button>
             </div> : <div className="empty-preview"><div className="empty-art"><Film size={34}/><span className="art-spark s1">✳</span><span className="art-spark s2">✳</span></div><h3>Your next great clip<br/><em>starts here.</em></h3><p>Upload a video to see your captions come to life.</p><button onClick={() => fileRef.current?.click()}><Upload size={15}/> Choose a video</button></div>}
@@ -188,6 +205,20 @@ export default function App() {
             <div className="customize-row"><label>POSITION</label><div className="segmented">{(['top','middle','bottom'] as Position[]).map(p => <button key={p} className={position === p ? 'chosen' : ''} onClick={() => setPosition(p)}>{p}</button>)}</div></div>
             <div className="customize-row color-row"><label>ACCENT COLOUR</label><div className="swatches">{['#d7f36a','#ffffff','#ffcf70','#ff7895','#8edbff'].map(c => <button key={c} aria-label={'Set accent ' + c} className={accent === c ? 'picked' : ''} style={{ background: c }} onClick={() => setAccent(c)}/>)}</div></div>
             <label className="toggle-row"><span>Text outline for contrast</span><input type="checkbox" checked={outline} onChange={e => setOutline(e.target.checked)}/><i/></label>
+          </div>
+
+          <div className="control-panel watermark-panel">
+            <div className="panel-title"><div><span className="step-number">04</span><h3>Watermark tools</h3></div><span className="tiny-note">VIDEO CLEANUP</span></div>
+            <p className="watermark-help">Use these tools on videos you own or have permission to edit. Adjust the marked area, then preview and export.</p>
+            <div className="segmented watermark-modes">{(['off','blur','cover','crop'] as const).map(mode => <button key={mode} className={watermarkMode === mode ? 'chosen' : ''} onClick={() => setWatermarkMode(mode)}>{mode === 'off' ? 'Off' : mode}</button>)}</div>
+            {watermarkMode !== 'off' && <>
+              <div className="customize-row"><label>AREA X <strong>{watermarkRegion.x}%</strong></label><input type="range" min="0" max="95" value={watermarkRegion.x} onChange={e => setWatermarkRegion(r => ({ ...r, x: Math.min(Number(e.target.value), 100-r.width) }))}/></div>
+              <div className="customize-row"><label>AREA Y <strong>{watermarkRegion.y}%</strong></label><input type="range" min="0" max="95" value={watermarkRegion.y} onChange={e => setWatermarkRegion(r => ({ ...r, y: Math.min(Number(e.target.value), 100-r.height) }))}/></div>
+              <div className="customize-row"><label>WIDTH <strong>{watermarkRegion.width}%</strong></label><input type="range" min="5" max={100-watermarkRegion.x} value={watermarkRegion.width} onChange={e => setWatermarkRegion(r => ({ ...r, width: Number(e.target.value) }))}/></div>
+              <div className="customize-row"><label>HEIGHT <strong>{watermarkRegion.height}%</strong></label><input type="range" min="5" max={100-watermarkRegion.y} value={watermarkRegion.height} onChange={e => setWatermarkRegion(r => ({ ...r, height: Number(e.target.value) }))}/></div>
+              <button className="watermark-reset" onClick={() => setWatermarkRegion({ x: 72, y: 5, width: 23, height: 14 })}>Reset area</button>
+              <p className="watermark-help">{watermarkMode === 'crop' ? 'Crop keeps the selected frame area and scales it to fill the export.' : watermarkMode === 'blur' ? 'Blur softens the selected area; it cannot restore details hidden underneath.' : 'Cover masks the selected area with a solid dark patch.'}</p>
+            </>}
           </div>
         </aside>
       </div>
