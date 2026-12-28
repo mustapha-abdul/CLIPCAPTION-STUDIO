@@ -210,7 +210,7 @@ export default function App() {
           <div className="control-panel watermark-panel">
             <div className="panel-title"><div><span className="step-number">04</span><h3>Watermark tools</h3></div><span className="tiny-note">VIDEO CLEANUP</span></div>
             <p className="watermark-help">Use these tools on videos you own or have permission to edit. Adjust the marked area, then preview and export.</p>
-            <div className="segmented watermark-modes">{(['off','blur','cover','crop'] as const).map(mode => <button key={mode} className={watermarkMode === mode ? 'chosen' : ''} onClick={() => setWatermarkMode(mode)}>{mode === 'off' ? 'Off' : mode}</button>)}</div>
+            <div className="segmented watermark-modes">{(['off','blur','cover','crop'] as const).map(mode => <button key={mode} className={watermarkMode === mode ? 'chosen' : ''} onClick={() => { setWatermarkMode(mode); setWatermarkRegion(mode === 'crop' ? { x: 0, y: 0, width: 100, height: 90 } : { x: 72, y: 5, width: 23, height: 14 }); }}>{mode === 'off' ? 'Off' : mode}</button>)}</div>
             {watermarkMode !== 'off' && <>
               <div className="customize-row"><label>AREA X <strong>{watermarkRegion.x}%</strong></label><input type="range" min="0" max="95" value={watermarkRegion.x} onChange={e => setWatermarkRegion(r => ({ ...r, x: Math.min(Number(e.target.value), 100-r.width) }))}/></div>
               <div className="customize-row"><label>AREA Y <strong>{watermarkRegion.y}%</strong></label><input type="range" min="0" max="95" value={watermarkRegion.y} onChange={e => setWatermarkRegion(r => ({ ...r, y: Math.min(Number(e.target.value), 100-r.height) }))}/></div>
